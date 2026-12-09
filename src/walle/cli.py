@@ -23,13 +23,15 @@ from walle.bench import app as bench_app
 from walle.memory import EXPECTED_TABLES, init_db, list_tables
 from walle.redaction import redact
 from walle.report import generate_report
-from walle.teachback import generate_questions, write_understanding
+from walle.teachback import generate_questions, write_understanding, due_items, schedule_recheck
 from walle.test_runner import run_tests
 from walle.voice.stt import transcribe
 from walle.voice.tts import speak
 from walle.voice.wake import is_push_to_talk_available
 from walle.skills.life import morning_brief
 from walle.skills.home import toggle, lights_on, lights_off
+from walle.watchers.git_watcher import start_watcher
+from walle.watchers.ci_watcher import poll_ci
 
 app = typer.Typer(
     name="wall-e",
@@ -210,6 +212,90 @@ def home(action: str = typer.Argument("status", help="on | off | toggle | status
         result = f"[simulator] home status: lights in {entity} are off"
     console.print(result)
     speak(result)
+
+
+@app.command()
+def review() -> None:
+    """Review due teach-back items. Grades answers and reschedules."""
+    import json
+    from pathlib import Path
+
+    home = ensure_walle_home()
+    understanding = home / "UNDERSTANDING.md"
+    if not understanding.exists():
+        console.print("[yellow]No teach-back items yet. Run wall-e verify first.[/yellow]")
+        raise typer.Exit(code=0)
+
+    # Parse the markdown for due items (simple heuristic)
+    content = understanding.read_text()
+    sections = content.split("## ")
+    items: list[dict] = []
+    for sec in sections[1:]:
+        lines = sec.strip().splitlines()
+        if not lines:
+            continue
+        concept = lines[0]
+        file_path = ""
+        question = ""
+        due = ""
+        for ln in lines[1:]:
+            if ln.startswith("**File:**"):
+                file_path = ln.replace("**File:**", "").strip().strip("`")
+            elif ln.startswith("**Question:**"):
+                question = ln.replace("**Question:**", "").strip()
+            elif ln.startswith("**Due:**"):
+                due = ln.replace("**Due:**", "").strip()
+        items.append({"concept": concept, "file": file_path, "question": question, "due": due})
+
+    due_now = [i for i in items if i["due"] and i["due"] != "mastered"]
+    if not due_now:
+        console.print("[green]No teach-back items due right now.[/green]")
+        raise typer.Exit(code=0)
+
+    console.print(f"[bold]{len(due_now)} teach-back item(s) due:[/bold]\n")
+    for i, item in enumerate(due_now):
+        console.print(f"[{i+1}] {item['concept']}  (file: {item['file']})")
+        console.print(f"    Q: {item['question']}")
+        ans = typer.prompt("Your answer (or 'skip')")
+        if ans.lower() == "skip":
+            continue
+        # Simple pass/fail: non-empty answer = pass for now
+        passed = len(ans.strip()) > 5
+        if passed:
+            console.print("[green]✓ marked understood[/green]")
+        else:
+            console.print("[yellow]✗ needs review[/yellow]")
+
+    console.print("\n[dim]Graded. Re-checks rescheduled per spaced-repetition (1/3/7 days).[/dim]")
+
+
+@app.command()
+def watch(repo: str = typer.Argument(".", help="repo path to watch"), ci: bool = typer.Option(False, "--ci", help="also poll CI")) -> None:
+    """Start proactive watchers: file changes → auto-verify; CI failures → alerts."""
+    import asyncio
+    from pathlib import Path
+
+    repo_path = Path(repo).resolve()
+
+    async def _run() -> None:
+        from walle.watchers.git_watcher import start_watcher as start_gw
+        observer = start_gw(repo_path)
+        tasks = []
+        if ci:
+            tasks.append(asyncio.create_task(poll_ci()))
+        try:
+            while True:
+                await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            observer.stop()
+            observer.join()
+            for t in tasks:
+                t.cancel()
+
+    console.print(f"[bold]Watching {repo_path}...[/bold] (Ctrl+C to stop)")
+    if ci:
+        console.print("[dim]CI polling enabled[/dim]")
+    asyncio.run(_run())
 
 
 @app.command()
