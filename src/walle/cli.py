@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -11,9 +12,16 @@ from rich.panel import Panel
 from rich.table import Table
 
 from walle import __version__
+from walle.audit import audit_diff
+from walle.claim_extractor import extract_claims
 from walle.config import ensure_walle_home, get_settings, mask_secret
+from walle.git_snapshot import detect_new_deps, snapshot
 from walle.bench import app as bench_app
 from walle.memory import EXPECTED_TABLES, init_db, list_tables
+from walle.redaction import redact
+from walle.report import generate_report
+from walle.teachback import generate_questions, write_understanding
+from walle.test_runner import run_tests
 
 app = typer.Typer(
     name="wall-e",
@@ -90,6 +98,36 @@ def status() -> None:
 
     console.print(Panel(info, title=f"wall-e {__version__} — status", expand=False))
     console.print(tools)
+
+
+@app.command()
+def verify(repo: str = typer.Argument(".", help="repo path to verify")) -> None:
+    """Verify the latest AI session: claims → tests → audit → report → teach-back."""
+    repo_path = Path(repo).resolve()
+    snap = snapshot(repo_path)
+    snap.new_deps = detect_new_deps(snap)
+
+    claims = extract_claims(snap.diff_text or "agent made changes")
+    results = run_tests(repo_path)
+    for c in claims:
+        # crude auto-pass: any claim mentioning "test" maps to a passing test result
+        if c.claim_type == "test" and any(tr.passed for tr in results):
+            c.verified = True
+            c.evidence_ref = "test run passed"
+
+    findings = audit_diff(snap, claims)
+
+    overall = "PASS" if all(tr.passed for tr in results) and not any(f.severity == "critical" for f in findings) else "FAIL"
+    risk_level = "high" if any(f.severity == "critical" for f in findings) else ("medium" if findings else "low")
+
+    report_path, json_path = generate_report(snap, claims, results, findings, overall, risk_level)
+    tb_items = generate_questions(snap.changed_files + snap.added_files)
+    write_understanding(tb_items)
+
+    console.print(f"[bold]{overall}[/bold] — risk: [bold]{risk_level}[/bold]")
+    console.print(f"report: {report_path}")
+    console.print(f"evidence: {json_path}")
+    console.print(f"teach-back: {ensure_walle_home() / 'UNDERSTANDING.md'}")
 
 
 @app.command()
