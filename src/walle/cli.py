@@ -12,6 +12,7 @@ from rich.table import Table
 
 from walle import __version__
 from walle.config import ensure_walle_home, get_settings, mask_secret
+from walle.bench import app as bench_app
 from walle.memory import EXPECTED_TABLES, init_db, list_tables
 
 app = typer.Typer(
@@ -19,6 +20,7 @@ app = typer.Typer(
     help="wall-e — Workflow Automation & Life Learning Engine",
     no_args_is_help=True,
 )
+app.add_typer(bench_app, name="bench")
 console = Console()
 
 
@@ -88,6 +90,17 @@ def status() -> None:
 
     console.print(Panel(info, title=f"wall-e {__version__} — status", expand=False))
     console.print(tools)
+
+
+@app.command()
+def daemon(host: str = "127.0.0.1", port: int = 8765) -> None:
+    """Run the wall-e daemon (localhost only)."""
+    import uvicorn
+
+    from walle.daemon import create_app
+
+    app_obj = create_app()
+    uvicorn.run(app_obj, host=host, port=port)
 
 
 if __name__ == "__main__":
