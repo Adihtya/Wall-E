@@ -32,6 +32,7 @@ from walle.skills.life import morning_brief
 from walle.skills.home import toggle, lights_on, lights_off
 from walle.watchers.git_watcher import start_watcher
 from walle.watchers.ci_watcher import poll_ci
+from walle.mcp_server import main as mcp_main
 
 app = typer.Typer(
     name="wall-e",
@@ -296,6 +297,12 @@ def watch(repo: str = typer.Argument(".", help="repo path to watch"), ci: bool =
     if ci:
         console.print("[dim]CI polling enabled[/dim]")
     asyncio.run(_run())
+
+
+@app.command()
+def mcp() -> None:
+    """Run wall-e as an MCP stdio server (for Claude Desktop, Cursor, etc.)."""
+    mcp_main()
 
 
 @app.command()
