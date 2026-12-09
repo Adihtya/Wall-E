@@ -108,7 +108,11 @@ _provider: LLMProvider | None = None
 def get_provider() -> LLMProvider:
     global _provider
     if _provider is None:
-        _provider = OpenAICompatibleProvider()
+        settings = get_settings()
+        if settings.llm_api_key and settings.llm_api_key.get_secret_value():
+            _provider = OpenAICompatibleProvider()
+        else:
+            _provider = MockProvider(default='{"plan": [], "rationale": "no LLM key configured — demo mode"}')
     return _provider
 
 

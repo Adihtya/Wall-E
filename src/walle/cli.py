@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from rich.table import Table
 
 from walle import __version__
 from walle.audit import audit_diff
+from walle.brain import handle
 from walle.claim_extractor import extract_claims
 from walle.config import ensure_walle_home, get_settings, mask_secret
 from walle.git_snapshot import detect_new_deps, snapshot
@@ -22,6 +25,11 @@ from walle.redaction import redact
 from walle.report import generate_report
 from walle.teachback import generate_questions, write_understanding
 from walle.test_runner import run_tests
+from walle.voice.stt import transcribe
+from walle.voice.tts import speak
+from walle.voice.wake import is_push_to_talk_available
+from walle.skills.life import morning_brief
+from walle.skills.home import toggle, lights_on, lights_off
 
 app = typer.Typer(
     name="wall-e",
@@ -128,6 +136,80 @@ def verify(repo: str = typer.Argument(".", help="repo path to verify")) -> None:
     console.print(f"report: {report_path}")
     console.print(f"evidence: {json_path}")
     console.print(f"teach-back: {ensure_walle_home() / 'UNDERSTANDING.md'}")
+
+
+@app.command()
+def listen() -> None:
+    """Push-to-talk voice session: speak → transcribe → act → speak reply."""
+    import shutil
+    import tempfile
+    import time
+
+    rec = shutil.which("rec")
+    ffmpeg = shutil.which("ffmpeg")
+    if not rec and not ffmpeg:
+        console.print("[red]No audio capture tool found.[/red] Install sox:  brew install sox")
+        raise typer.Exit(code=1)
+
+    console.print("[bold]wall-e listening...[/bold] (press Ctrl+C to stop)")
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+        wav_path = Path(tf.name)
+
+    try:
+        if rec:
+            subprocess.run(["rec", "-r", "16000", "-c", "1", str(wav_path), "trim", "0", "30"],
+                          capture_output=True, timeout=35)
+        else:
+            subprocess.run(["ffmpeg", "-f", "avfoundation", "-i", ":0", "-t", "30",
+                           "-ar", "16000", "-ac", "1", "-y", str(wav_path)],
+                          capture_output=True, timeout=35)
+
+        text = transcribe(wav_path)
+        console.print(f"[dim]heard:[/dim] {text}")
+
+        import asyncio
+        result = asyncio.run(handle(text))
+        console.print(f"[dim]intent:[/dim] {result['intent']}")
+
+        # Build a spoken reply
+        if result["intent"] == "verify":
+            reply = "I can verify your AI session. Run wall-e verify to see the full report."
+        elif result["intent"] == "brief":
+            reply = morning_brief()
+        elif result["intent"] == "llm_plan":
+            steps = result.get("plan", {}).get("steps", [])
+            if steps:
+                reply = f"I'll {steps[0]['tool']}. " + steps[0].get("rationale", "")
+            else:
+                reply = "I'm not sure how to help with that yet."
+        else:
+            reply = f"Got it: {text}"
+
+        speak(reply)
+        console.print(f"[bold]wall-e:[/bold] {reply}")
+    finally:
+        wav_path.unlink(missing_ok=True)
+
+
+@app.command()
+def brief() -> None:
+    """Morning brief: calendar, reminders, spoken aloud."""
+    msg = morning_brief()
+    console.print(msg)
+    speak(msg)
+
+
+@app.command()
+def home(action: str = typer.Argument("status", help="on | off | toggle | status"), entity: str = typer.Argument("living room", help="room or entity name")) -> None:
+    """Home control (simulator mode unless Home Assistant is configured)."""
+    if action in ("on", "off"):
+        result = lights_on(entity) if action == "on" else lights_off(entity)
+    elif action == "toggle":
+        result = toggle(f"light.{entity.replace(' ', '_')}")
+    else:
+        result = f"[simulator] home status: lights in {entity} are off"
+    console.print(result)
+    speak(result)
 
 
 @app.command()
