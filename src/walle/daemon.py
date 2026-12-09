@@ -13,6 +13,9 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header
 
 from walle import __version__
+from walle.brain import handle
+import asyncio
+
 from walle.config import ensure_walle_home, get_settings
 from walle.memory import EXPECTED_TABLES, init_db, list_tables
 
@@ -55,19 +58,15 @@ def create_app() -> FastAPI:
         }
 
     @app.post("/ask")
-    def ask(payload: dict, authorization: str | None = Header(default=None)) -> dict:
+    async def ask(payload: dict, authorization: str | None = Header(default=None)) -> dict:
         expected = _resolve_token(get_settings())
         if not authorization or authorization != f"Bearer {expected}":
             raise HTTPException(status_code=401, detail="unauthorized")
         prompt = payload.get("prompt", "")
         if not prompt:
             raise HTTPException(status_code=400, detail="prompt required")
-        # Stubbed answer — Phase 3 wires this to the LLM planner.
-        return {
-            "ok": True,
-            "prompt": prompt,
-            "answer": f"[stub] wall-e received: {prompt!r}. LLM planner wired in Phase 3.",
-        }
+        result = await handle(prompt)
+        return {"ok": True, "prompt": prompt, **result}
 
     return app
 
