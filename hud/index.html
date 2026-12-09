@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>wall-e</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem; background: #0b0e14; color: #e6edf3; }
+      .orb { width: 96px; height: 96px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffd88a, #f2a33c); margin: 2rem auto; }
+      .cmd { display: flex; gap: .5rem; max-width: 640px; margin: 0 auto; }
+      input { flex: 1; padding: .6rem; border-radius: 8px; border: 1px solid #30363d; background: #161b22; color: inherit; }
+      p.note { text-align: center; color: #8b949e; }
+    </style>
+  </head>
+  <body>
+    <div class="orb" id="orb" aria-label="wall-e status"></div>
+    <form class="cmd" onsubmit="return false">
+      <input id="cmd" placeholder='Say or type: "wall-e, verify what the agent did"' />
+    </form>
+    <p class="note">HUD shell — wired to the daemon in Phase 5.</p>
+  </body>
+</html>

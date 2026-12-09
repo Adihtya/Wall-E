@@ -1,0 +1,24 @@
+# Secrets — never commit
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# wall-e runtime artifacts (keep the placeholder)
+artifacts/*
+!artifacts/.gitkeep
+
+# Local models / databases
+models/
+*.bin
+*.db
+*.db-wal
+*.db-shm
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

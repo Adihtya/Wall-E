@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wall-e"
+version = "0.1.0.dev0"
+description = "wall-e — Workflow Automation & Life Learning Engine. A local Jarvis-style assistant that acts everywhere and proves everything."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "typer",
+    "rich",
+    "pydantic",
+    "pydantic-settings",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "watchdog",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+wall-e = "walle.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/walle"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
